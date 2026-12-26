@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">Space Tracker</string>
+    <string name="brand_prefix">ILI</string>
+    <string name="brand_suffix">SPACE TRACKER</string>
+    <string name="nav_globe">Globe</string>
+    <string name="nav_overhead">Overhead</string>
+    <string name="nav_controls">Controls</string>
+    <string name="action_load">Load satellites</string>
+    <string name="action_reload">Reload catalogue</string>
+    <string name="action_now">Now</string>
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_use_location">Use my location</string>
+    <string name="action_find">Find</string>
+    <string name="action_focus_globe">Focus on globe</string>
+    <string name="action_close">Close</string>
+    <string name="action_apply_coords">Apply coordinates</string>
+    <string name="status_above_horizon">ABOVE HORIZON</string>
+    <string name="status_below_horizon">BELOW HORIZON</string>
+    <string name="disclaimer_data">Data source: CelesTrak public GP/TLE catalogue. This app is an educational visualization, not a precision navigation or collision-avoidance tool. Satellite visibility means geometrically above the local horizon; it does not guarantee naked-eye visibility.</string>
+    <string name="disclaimer_time">Positions are propagated from the latest available orbital elements. Historical accuracy requires archived orbital elements for the chosen date.</string>
+    <string name="cd_globe_view">Interactive 3D Earth globe showing satellites</string>
+    <string name="cd_sky_radar">Polar sky radar showing satellites above the horizon</string>
+    <string name="cd_refresh">Reload orbital catalogue</string>
+    <string name="cd_center_observer">Center globe on observer location</string>
+    <string name="cd_center_satellite">Center globe on selected satellite</string>
+    <string name="cd_play_pause">Toggle time simulation</string>
+    <string name="cd_reset_now">Reset time to current UTC</string>
+    <string name="cd_clear_search">Clear filter</string>
+    <string name="cd_toggle_terminator">Toggle day and night lighting</string>
+</resources>

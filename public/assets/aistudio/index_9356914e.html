@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#071426"><title>ILI Space Tracker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.125/Build/Cesium/Widgets/widgets.css">
+<style>
+:root{color-scheme:dark;--bg:#071426;--panel:#0d2038;--line:#203954;--muted:#9bb0c8;--cyan:#55d9ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf6ff;font:14px system-ui,Segoe UI,Arial}
+header{height:auto;min-height:64px;padding:12px 18px;display:flex;gap:12px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:#08182b}
+.brand{font-size:19px;font-weight:750;letter-spacing:.3px}.brand span{color:var(--cyan)}.sub{color:var(--muted);font-size:12px}
+button,input,select{font:inherit;color:#edf6ff;background:#102943;border:1px solid #2b4b6b;border-radius:8px;padding:9px 11px}
+button{cursor:pointer}button.primary{background:#087da8;border-color:#0c9dce}button:disabled{opacity:.5;cursor:wait}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:calc(100vh - 65px);min-height:600px}
+#globe{height:100%;min-height:450px;background:#030b16}
+aside{overflow:auto;padding:14px;background:var(--panel);border-left:1px solid var(--line)}
+.section{padding:12px 0;border-bottom:1px solid var(--line)}h2{font-size:14px;margin:0 0 10px;color:#ccecff}label{display:block;color:var(--muted);font-size:12px;margin:8px 0 5px}
+input,select{width:100%}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+.stat{display:flex;justify-content:space-between;padding:5px 0;color:var(--muted)}.stat b{color:#fff;font-weight:600}
+#status{color:#ffd88a;font-size:12px;line-height:1.5}.small{font-size:11px;color:var(--muted);line-height:1.5}
+#satList{max-height:220px;overflow:auto;margin-top:8px}.sat{padding:8px;border-bottom:1px solid #203954;cursor:pointer}.sat:hover,.sat.active{background:#173653}.sat strong{display:block}.sat span{font-size:11px;color:var(--muted)}
+#selected{font-size:12px;line-height:1.6}.pill{display:inline-block;border:1px solid #2b6683;color:#9ceaff;padding:3px 7px;border-radius:20px;font-size:11px}
+#timeLabel{color:var(--cyan);font-weight:650}
+@media(max-width:850px){main{height:auto;display:flex;flex-direction:column}.cesium-viewer{height:55vh!important}#globe{height:55vh;min-height:380px}aside{border-left:0;border-top:1px solid var(--line)}header{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<header><div><div class="brand">ILI <span>SPACE TRACKER</span></div><div class="sub">Explore Earth-orbiting satellites · live orbital estimates</div></div><div class="row" style="max-width:330px"><button id="loadBtn" class="primary">Load satellites</button><button id="installBtn" hidden>Install app</button></div></header>
+<main><div id="globe"></div><aside>
+<div class="section"><h2>Observation location</h2>
+<label>Search a place (optional)</label><input id="place" placeholder="e.g. Nashik, India">
+<div class="grid2"><div><label>Latitude</label><input id="lat" type="number" step="any" value="19.9975"></div><div><label>Longitude</label><input id="lon" type="number" step="any" value="73.7898"></div></div>
+<button id="locBtn" style="width:100%;margin-top:8px">Use my location</button>
+</div>
+<div class="section"><h2>Time controls</h2><label>Date and time (UTC)</label><input id="when" type="datetime-local">
+<div class="row" style="margin-top:8px"><button id="nowBtn">Now</button><button id="playBtn">▶ Play time</button><select id="speed"><option value="1">1×</option><option value="10">10×</option><option value="60">60×</option><option value="600">600×</option></select></div>
+<div class="small" style="margin-top:7px">Positions are propagated from the latest available orbital elements. Historical accuracy requires archived orbital elements for the chosen date.</div>
+</div>
+<div class="section"><h2>Catalogue filters</h2><div class="grid2"><select id="group"><option value="active">Active satellites</option><option value="stations">Space stations</option><option value="starlink">Starlink</option><option value="weather">Weather satellites</option><option value="gps-ops">GPS</option><option value="visual">Bright / visible</option></select><select id="limit"><option value="500">500 displayed</option><option value="1500" selected>1,500 displayed</option><option value="3000">3,000 displayed</option><option value="all">All fetched</option></select></div>
+<div class="row" style="margin-top:8px"><input id="filter" placeholder="Filter by name or NORAD ID"><button id="filterBtn">Find</button></div>
+<div id="counts" class="stat"><span>Loaded</span><b>0</b></div><div id="status">Press “Load satellites” to retrieve public orbital data.</div>
+</div>
+<div class="section"><h2>Selected satellite</h2><div id="selected" class="small">Select a satellite marker on the globe or a name in the list.</div></div>
+<div class="section"><h2>Satellites above your horizon</h2><div class="stat"><span>Currently above horizon</span><b id="visibleCount">—</b></div><div id="satList"></div></div>
+<div class="section small">Data source: CelesTrak public GP/TLE catalogue. This app is an educational visualization, not a precision navigation or collision-avoidance tool. Satellite visibility means geometrically above the local horizon; it does not guarantee naked-eye visibility.</div>
+</aside></main>
+<script src="https://cesium.com/downloads/cesiumjs/releases/1.125/Build/Cesium/Cesium.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/5.0.0/satellite.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let viewer, records=[], entities=[], selected=null, timer=null, playing=false;
+const groups={active:"active",stations:"stations",starlink:"starlink",weather:"weather", "gps-ops":"gps-ops",visual:"visual"};
+function setStatus(t){$("status").textContent=t}
+function toLocalInput(d){const z=new Date(d.getTime()-d.getTimezoneOffset()*60000);return z.toISOString().slice(0,16)}
+function chosenDate(){return new Date($("when").value ? $("when").value+"Z" : Date.now())}
+$("when").value=toLocalInput(new Date());
+function initGlobe(){
+ if(!window.Cesium){setStatus("3D globe library did not load. Check your internet connection.");return}
+ viewer=new Cesium.Viewer("globe",{animation:false,timeline:false,baseLayerPicker:false,geocoder:false,homeButton:true,sceneModePicker:false,navigationHelpButton:false,infoBox:false,selectionIndicator:false,fullscreenButton:false,baseLayer:Cesium.ImageryLayer.fromProviderAsync(Cesium.TileMapServiceImageryProvider.fromUrl(Cesium.buildModuleUrl("Assets/Textures/NaturalEarthII")))});
+ viewer.scene.globe.enableLighting=true;viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(15,15,23000000)});
+ viewer.screenSpaceEventHandler.setInputAction(e=>{const p=viewer.scene.pick(e.position);if(p&&p.id&&p.id.properties&&p.id.properties.norad)selectSatellite(Number(p.id.properties.norad.getValue()))},Cesium.ScreenSpaceEventType.LEFT_CLICK);
+}
+function parseTLE(text){
+ const l=text.trim().split(/\r?\n/), out=[];
+ for(let i=0;i+2<l.length;i++){
+  if(l[i].startsWith("0 "))l[i]=l[i].slice(2);
+  if(l[i+1]?.startsWith("1 ")&&l[i+2]?.startsWith("2 ")){
+   try{const satrec=satellite.twoline2satrec(l[i+1],l[i+2]);out.push({name:l[i],l1:l[i+1],l2:l[i+2],satrec,norad:Number(l[i+1].slice(2,7))})}catch(e){}
+   i+=2;
+  }
+ }return out;
+}
+async function load(){
+ $("loadBtn").disabled=true;setStatus("Downloading orbital elements from CelesTrak…");
+ try{
+  const g=groups[$("group").value],url=`https://celestrak.org/NORAD/elements/gp.php?GROUP=${encodeURIComponent(g)}&FORMAT=TLE`;
+  const r=await fetch(url);if(!r.ok)throw Error("CelesTrak returned HTTP "+r.status);
+  const txt=await r.text();records=parseTLE(txt);
+  if(!records.length)throw Error("No orbital records were returned.");
+  $("counts").innerHTML=`<span>Records fetched</span><b>${records.length.toLocaleString()}</b>`;
+  setStatus(`Loaded ${records.length.toLocaleString()} orbital records. Calculating positions…`);refresh();
+ }catch(e){setStatus("Could not load satellite data: "+e.message+". Check connection or try again later.");}
+ finally{$("loadBtn").disabled=false}
+}
+function getPosition(rec,date){
+ try{
+  const pv=satellite.propagate(rec.satrec,date);if(!pv.position)return null;
+  const gmst=satellite.gstime(date),geo=satellite.eciToGeodetic(pv.position,gmst);
+  const lat=satellite.degreesLat(geo.latitude),lon=satellite.degreesLong(geo.longitude),alt=geo.height;
+  const vel=pv.velocity?Math.sqrt(pv.velocity.x**2+pv.velocity.y**2+pv.velocity.z**2):0;
+  return {lat,lon,alt,vel,eci:pv.position};
+ }catch(e){return null}
+}
+function topocentric(pos,lat,lon){
+ const R=6371,rad=Math.PI/180,la=lat*rad,lo=lon*rad,slat=Math.sin(la),clat=Math.cos(la),slon=Math.sin(lo),clon=Math.cos(lo);
+ const x=pos.eci.x,y=pos.eci.y,z=pos.eci.z;
+ const ox=R*clat*clon,oy=R*clat*slon,oz=R*slat;
+ const dx=x-ox,dy=y-oy,dz=z-oz;
+ const east=-slon*dx+clon*dy,north=-slat*clon*dx-slat*slon*dy+clat*dz,up=clat*clon*dx+clat*slon*dy+slat*dz;
+ const range=Math.sqrt(east*east+north*north+up*up),elev=Math.asin(up/range)/rad,az=(Math.atan2(east,north)/rad+360)%360;
+ return {range,elev,az};
+}
+function clearEntities(){entities.forEach(e=>viewer.entities.remove(e));entities=[]}
+function refresh(){
+ if(!viewer||!records.length)return;
+ clearEntities();const date=chosenDate(),lat=Number($("lat").value)||0,lon=Number($("lon").value)||0;
+ const lim=$("limit").value==="all"?records.length:Number($("limit").value),needle=$("filter").value.trim().toLowerCase();
+ let visible=[],count=0;
+ for(const rec of records){
+  if(needle&&!rec.name.toLowerCase().includes(needle)&&!String(rec.norad).includes(needle))continue;
+  const p=getPosition(rec,date);if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))continue;
+  const topo=topocentric(p,lat,lon);if(topo.elev>0)visible.push({rec,p,topo});
+  if(count<lim){
+   const ent=viewer.entities.add({position:Cesium.Cartesian3.fromDegrees(p.lon,p.lat,Math.max(0,p.alt)*1000),point:{pixelSize:rec===selected?8:4,color:topo.elev>0?Cesium.Color.CYAN:Cesium.Color.fromCssColorString("#ffbd69"),outlineColor:Cesium.Color.BLACK,outlineWidth:1},properties:{norad:rec.norad},description:rec.name});
+   entities.push(ent);count++;
+  }
+ }
+ visible.sort((a,b)=>b.topo.elev-a.topo.elev);
+ $("visibleCount").textContent=visible.length.toLocaleString();
+ $("satList").innerHTML=visible.slice(0,40).map(x=>`<div class="sat ${selected&&selected.norad===x.rec.norad?'active':''}" data-id="${x.rec.norad}"><strong>${esc(x.rec.name)}</strong><span>Elevation ${x.topo.elev.toFixed(1)}° · Azimuth ${x.topo.az.toFixed(0)}° · ${x.topo.range.toFixed(0)} km away</span></div>`).join("")||'<div class="small">No satellites currently above the horizon for this location.</div>';
+ $("satList").querySelectorAll(".sat").forEach(el=>el.onclick=()=>selectSatellite(Number(el.dataset.id)));
+ $("timeLabel")&&($("timeLabel").textContent=date.toISOString());
+ if(selected)showSelected(selected,date);
+ setStatus(`Showing ${count.toLocaleString()} markers from ${records.length.toLocaleString()} records. Cyan markers are above your local horizon.`);
+}
+function esc(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function selectSatellite(id){selected=records.find(x=>x.norad===id);if(!selected)return;showSelected(selected,chosenDate());refresh()}
+function showSelected(rec,date){
+ const p=getPosition(rec,date);if(!p)return;
+ const t=topocentric(p,Number($("lat").value)||0,Number($("lon").value)||0);
+ $("selected").innerHTML=`<strong>${esc(rec.name)}</strong><br>NORAD catalogue ID: ${rec.norad}<br>Latitude: ${p.lat.toFixed(3)}°<br>Longitude: ${p.lon.toFixed(3)}°<br>Altitude: ${p.alt.toFixed(1)} km<br>Orbital speed: ${(p.vel).toFixed(2)} km/s<br>Azimuth from observer: ${t.az.toFixed(1)}°<br>Elevation: ${t.elev.toFixed(1)}°<br>Slant range: ${t.range.toFixed(1)} km<br><span class="pill">${t.elev>0?"ABOVE HORIZON":"BELOW HORIZON"}</span>`;
+}
+$("loadBtn").onclick=load;$("filterBtn").onclick=refresh;$("group").onchange=()=>{records=[];load()};
+$("nowBtn").onclick=()=>{$("when").value=toLocalInput(new Date());refresh()};
+$("when").onchange=refresh;$("lat").onchange=refresh;$("lon").onchange=refresh;$("limit").onchange=refresh;
+$("locBtn").onclick=()=>{if(!navigator.geolocation){setStatus("Location is not supported by this browser.");return}navigator.geolocation.getCurrentPosition(p=>{$("lat").value=p.coords.latitude.toFixed(5);$("lon").value=p.coords.longitude.toFixed(5);refresh()},e=>setStatus("Location permission was not granted: "+e.message))};
+$("playBtn").onclick=()=>{playing=!playing;$("playBtn").textContent=playing?"Ⅱ Pause":"▶ Play time";if(playing){timer=setInterval(()=>{const d=chosenDate();d.setSeconds(d.getSeconds()+Number($("speed").value));$("when").value=toLocalInput(d);refresh()},1000)}else clearInterval(timer)};
+$("speed").onchange=()=>{if(playing){clearInterval(timer);timer=setInterval(()=>{const d=chosenDate();d.setSeconds(d.getSeconds()+Number($("speed").value));$("when").value=toLocalInput(d);refresh()},1000)}};
+initGlobe();
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+let deferredPrompt;$("installBtn").onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();deferredPrompt=null;$("installBtn").hidden=true}};
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;$("installBtn").hidden=false});
+</script>
+</body></html>
